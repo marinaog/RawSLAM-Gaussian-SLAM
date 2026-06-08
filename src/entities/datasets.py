@@ -37,6 +37,8 @@ class BaseDataset(torch.utils.data.Dataset):
         self.intrinsics = np.array(
             [[self.fx, 0, self.cx], [0, self.fy, self.cy], [0, 0, 1]])
 
+        self.raw = dataset_config.get('raw', False)
+
         self.color_paths = []
         self.depth_paths = []
 
@@ -257,6 +259,72 @@ class ScanNetPP(BaseDataset):
         depth_data = depth_data.astype(np.float32) / self.depth_scale
         return index, color_data, depth_data, self.poses[index]
 
+class RawSLAM(BaseDataset):
+    def __init__(self, dataset_config: dict):
+        super().__init__(dataset_config)
+        self.color_paths, self.depth_paths, groundtruth_file = self.get_filepaths(    )
+        self.load_poses(groundtruth_file)
+        print(f"Loaded {len(self.color_paths)} frames")
+
+    def get_filepaths(self):
+        groundtruth_file = os.path.join(self.dataset_path, 'groundtruth.txt')
+        with open(groundtruth_file, 'r') as f:
+            poses_lines = f.readlines()
+        if self.raw:
+            image_list = os.path.join(self.dataset_path, 'raw_linear_sRGB')
+        else:
+            image_list = os.path.join(self.dataset_path, 'sRGB')
+
+        depth_list = os.path.join(self.dataset_path, 'depth')
+
+        color_paths, depth_paths = [], []
+        for line in poses_lines[1:]:
+            frame_name = line.strip().split()[0]
+            frame_name += '.png'
+            color_paths += [os.path.join(image_list, frame_name)]
+            depth_paths += [os.path.join(depth_list, frame_name)]
+
+        return color_paths, depth_paths, groundtruth_file
+
+    def pose_matrix_from_quaternion(self, pvec):
+        """ convert 4x4 pose matrix to (t, q) """
+        from scipy.spatial.transform import Rotation
+
+        pose = np.eye(4)
+        translation = pvec[:3]
+        euler_angles_deg = pvec[3:]
+
+        # Create rotation matrix from Euler angles (in degrees)
+        rotation = Rotation.from_euler('xyz', euler_angles_deg, degrees=True)
+        pose[:3, :3] = rotation.as_matrix()
+        pose[:3, 3] = translation
+        return pose
+
+    def load_poses(self, path):
+        pose_data = np.loadtxt(path, delimiter=' ', dtype=np.unicode_, skiprows=1)
+        pose_vecs = pose_data[:, 2:].astype(np.float64)
+
+        self.poses = []
+        for pose in pose_vecs:
+            c2w = self.pose_matrix_from_quaternion(pose)
+            self.poses.append(c2w.astype(np.float32))
+
+    def __getitem__(self, index):
+        color_data = cv2.imread(str(self.color_paths[index]), cv2.IMREAD_UNCHANGED)
+        if self.raw and color_data.dtype != np.uint16:
+            raise RuntimeError(
+                f"RAW mode requires 16-bit (uint16) PNG images, but '{self.color_paths[index]}' "
+                f"loaded as {color_data.dtype}. Check that dataset_path points to the "
+                f"'raw_linear_sRGB/' subfolder, not 'sRGB/'.")
+        color_data = cv2.cvtColor(color_data, cv2.COLOR_BGR2RGB)
+        color_data = cv2.resize(color_data, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
+
+        depth_data = cv2.imread(str(self.depth_paths[index]), cv2.IMREAD_UNCHANGED)
+        depth_data = cv2.resize(depth_data.astype(float), (self.width, self.height), interpolation=cv2.INTER_NEAREST)
+        depth_data = depth_data.astype(np.float32) / self.depth_scale
+
+        return index, color_data, depth_data, self.poses[index]
+
 
 def get_dataset(dataset_name: str):
     if dataset_name == "replica":
@@ -267,4 +335,6 @@ def get_dataset(dataset_name: str):
         return ScanNet
     elif dataset_name == "scannetpp":
         return ScanNetPP
+    elif dataset_name == "rawslam":
+        return RawSLAM
     raise NotImplementedError(f"Dataset {dataset_name} not implemented")

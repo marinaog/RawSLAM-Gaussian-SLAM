@@ -67,13 +67,15 @@ class Logger(object):
             opt_dict: A dictionary containing optimization metrics such as PSNR, color loss, and depth loss.
         """
         if self.use_wandb:
-            wandb.log({"Mapping/idx": frame_id,
-                       "Mapping/num_total_gs": model_size,
-                       "Mapping/num_new_gs": new_pts_num,
-                       "Mapping/per_iteration_time": iter_opt_time,
-                       "Mapping/psnr_render": opt_dict["psnr_render"],
-                       "Mapping/color_loss": opt_dict[frame_id]["color_loss"],
-                       "Mapping/depth_loss": opt_dict[frame_id]["depth_loss"]})
+            log_dict = {"Mapping/idx": frame_id,
+                        "Mapping/num_total_gs": model_size,
+                        "Mapping/num_new_gs": new_pts_num,
+                        "Mapping/per_iteration_time": iter_opt_time,
+                        "Mapping/color_loss": opt_dict[frame_id]["color_loss"],
+                        "Mapping/depth_loss": opt_dict[frame_id]["depth_loss"]}
+            if "psnr_render" in opt_dict:
+                log_dict["Mapping/psnr_render"] = opt_dict["psnr_render"]
+            wandb.log(log_dict)
 
     def vis_mapping_iteration(self, frame_id, iter, color, depth, gt_color, gt_depth, seeding_mask=None) -> None:
         """

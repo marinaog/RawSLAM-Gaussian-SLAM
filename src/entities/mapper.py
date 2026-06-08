@@ -43,6 +43,7 @@ class Mapper(object):
         self.pruning_thre = config["pruning_thre"]
         self.current_view_opt_iterations = config["current_view_opt_iterations"]
         self.opt = OptimizationParams(ArgumentParser(description="Training script parameters"))
+        self.vis_every = config.get("vis_every", 1)
         self.keyframes = []
 
     def compute_seeding_mask(self, gaussian_model: GaussianModel, keyframe: dict, new_submap: bool) -> np.ndarray:
@@ -241,18 +242,19 @@ class Mapper(object):
 
         # Visualise the mapping for the current frame
         with torch.no_grad():
-            render_pkg_vis = render_gaussian_model(gaussian_model, keyframe["render_settings"])
-            image_vis, depth_vis = render_pkg_vis["color"], render_pkg_vis["depth"]
-            psnr_value = calc_psnr(image_vis, keyframe["color"]).mean().item()
-            opt_dict["psnr_render"] = psnr_value
-            print(f"PSNR this frame: {psnr_value}")
-            self.logger.vis_mapping_iteration(
-                frame_id, max_iterations,
-                image_vis.clone().detach().permute(1, 2, 0),
-                depth_vis.clone().detach().permute(1, 2, 0),
-                keyframe["color"].permute(1, 2, 0),
-                keyframe["depth"].unsqueeze(-1),
-                seeding_mask=seeding_mask)
+            if frame_id % self.vis_every == 0:
+                render_pkg_vis = render_gaussian_model(gaussian_model, keyframe["render_settings"])
+                image_vis, depth_vis = render_pkg_vis["color"], render_pkg_vis["depth"]
+                psnr_value = calc_psnr(image_vis, keyframe["color"]).mean().item()
+                opt_dict["psnr_render"] = psnr_value
+                print(f"PSNR this frame: {psnr_value}")
+                self.logger.vis_mapping_iteration(
+                    frame_id, max_iterations,
+                    image_vis.clone().detach().permute(1, 2, 0),
+                    depth_vis.clone().detach().permute(1, 2, 0),
+                    keyframe["color"].permute(1, 2, 0),
+                    keyframe["depth"].unsqueeze(-1),
+                    seeding_mask=seeding_mask)
 
         # Log the mapping numbers for the current frame
         self.logger.log_mapping_iteration(frame_id, new_pts_num, gaussian_model.get_size(),

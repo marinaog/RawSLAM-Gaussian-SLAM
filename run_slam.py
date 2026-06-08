@@ -92,6 +92,16 @@ if __name__ == "__main__":
 
     if os.getenv('DISABLE_WANDB') == 'true':
         config["use_wandb"] = False
+
+    base_output_path = config["data"]["output_path"]
+    version = 2
+    while os.path.exists(config["data"]["output_path"]):
+        config["data"]["output_path"] = f"{base_output_path}_{version}"
+        version += 1
+    if version > 0:
+        version -= 1
+    else:
+        version = ""
     if config["use_wandb"]:
         wandb.init(
             project=config["project_name"],
@@ -100,7 +110,7 @@ if __name__ == "__main__":
             group=config["data"]["scene_name"]
             if not args.group_name
             else args.group_name,
-            name=f'{config["data"]["scene_name"]}_{time.strftime("%Y%m%d_%H%M%S", time.localtime())}_{str(uuid.uuid4())[:5]}',
+            name=f'{config["data"]["scene_name"]}_{version}',
         )
         wandb.run.log_code(".", include_fn=lambda path: path.endswith(".py"))
 
