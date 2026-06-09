@@ -1,5 +1,8 @@
 import argparse
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,9 +15,9 @@ from src.utils.io_utils import load_config
 
 def get_args():
     parser = argparse.ArgumentParser(description="Plot GT vs estimated trajectory")
-    parser.add_argument("checkpoint_path", type=str)
+    parser.add_argument("checkpoint_path", type=str, nargs="?", default="")
     parser.add_argument("--config_path", type=str, default="")
-    parser.add_argument("--output", type=str, default="trajectory_plot.png")
+    parser.add_argument("--output", type=str, default="")
     return parser.parse_args()
 
 
@@ -73,13 +76,17 @@ def plot_trajectory(checkpoint_path: Path, config_path: Path, output: str):
     fig.suptitle(f"{scene} — {n} frames", fontsize=11)
     plt.tight_layout()
 
-    out_path = checkpoint_path / output
+    out_path = Path(output) if output else checkpoint_path / "trajectory_plot.png"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(str(out_path), dpi=200)
     print(f"Saved to {out_path}")
 
 
 if __name__ == "__main__":
     args = get_args()
-    checkpoint_path = Path(args.checkpoint_path)
-    config_path = Path(args.config_path) if args.config_path else checkpoint_path / "config.yaml"
+    config_path = Path(args.config_path) if args.config_path else None
+    checkpoint_path = Path(args.checkpoint_path) if args.checkpoint_path else (
+        config_path.parent if config_path else Path("."))
+    if config_path is None:
+        config_path = checkpoint_path / "config.yaml"
     plot_trajectory(checkpoint_path, config_path, args.output)
