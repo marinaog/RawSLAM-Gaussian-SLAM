@@ -27,7 +27,7 @@ from src.evaluation.evaluate_trajectory import evaluate_trajectory
 from src.utils.io_utils import load_config, save_dict_to_json
 from src.utils.mapper_utils import calc_psnr
 from src.utils.utils import (get_render_settings, np2torch,
-                             render_gaussian_model, setup_seed, torch2np)
+                             raw2normal_torch, render_gaussian_model, setup_seed, torch2np)
 
 
 def filter_depth_outliers(depth_map, kernel_size=3, threshold=1.0):
@@ -74,17 +74,20 @@ class Evaluator(object):
         """ Renderes the submaps and evaluates the PSNR, LPIPS, SSIM and depth L1 metrics."""
         print("Running rendering evaluation...")
         psnr, lpips, ssim, depth_l1 = [], [], [], []
+        psnr_raw = []
         color_transform = torchvision.transforms.ToTensor()
         lpips_model = LearnedPerceptualImagePatchSimilarity(
             net_type='alex', normalize=True).to(self.device)
         opt_settings = OptimizationParams(ArgumentParser(
             description="Training script parameters"))
 
+        raw = self.config["data"].get("raw", False)
+        use_logexp = self.config["data"].get("use_logexp", False)
         submaps_paths = sorted(
             list((self.checkpoint_path / "submaps").glob('*.ckpt')))
         for submap_path in tqdm(submaps_paths):
             submap = torch.load(submap_path, map_location=self.device)
-            gaussian_model = GaussianModel()
+            gaussian_model = GaussianModel(use_logexp=use_logexp, raw=raw)
             gaussian_model.training_setup(opt_settings)
             gaussian_model.restore_from_params(
                 submap["gaussian_params"], opt_settings)
@@ -98,21 +101,35 @@ class Evaluator(object):
                 estimate_c2w = self.estimated_c2w[keyframe_id]
                 estimate_w2c = np.linalg.inv(estimate_c2w)
                 render_dict = render_gaussian_model(
-                    gaussian_model, get_render_settings(self.width, self.height, self.dataset.intrinsics, estimate_w2c))
+                    gaussian_model, get_render_settings(self.width, self.height, self.dataset.intrinsics, estimate_w2c,
+                                                        alpha_threshold=1.0/65535.0 if raw else 1.0/255.0))
                 rendered_color, rendered_depth = render_dict["color"].detach(
                 ), render_dict["depth"][0].detach()
                 rendered_color = torch.clamp(rendered_color, min=0.0, max=1.0)
+
+                if raw:
+                    # PSNR in linear HDR space — measures reconstruction fidelity of raw values
+                    mse_raw = torch.nn.functional.mse_loss(rendered_color, gt_color)
+                    psnr_raw.append((-10. * torch.log10(mse_raw)).item())
+
+                    # Tonemap to sRGB for perceptual metrics (PSNR-sRGB, SSIM, LPIPS)
+                    rendered_color_eval = raw2normal_torch(rendered_color)
+                    gt_color_eval = raw2normal_torch(gt_color)
+                else:
+                    rendered_color_eval = rendered_color
+                    gt_color_eval = gt_color
+
                 if self.save_render:
                     torchvision.utils.save_image(
-                        rendered_color, self.render_path / f"{keyframe_id:05d}.png")
+                        rendered_color_eval, self.render_path / f"{keyframe_id:05d}.png")
 
                 mse_loss = torch.nn.functional.mse_loss(
-                    rendered_color, gt_color)
+                    rendered_color_eval, gt_color_eval)
                 psnr_value = (-10. * torch.log10(mse_loss)).item()
                 lpips_value = lpips_model(
-                    rendered_color[None], gt_color[None]).item()
+                    rendered_color_eval[None], gt_color_eval[None]).item()
                 ssim_value = ms_ssim(
-                    rendered_color[None], gt_color[None], data_range=1.0, size_average=True).item()
+                    rendered_color_eval[None], gt_color_eval[None], data_range=1.0, size_average=True).item()
                 depth_l1_value = torch.abs(
                     (rendered_depth - gt_depth)).mean().item()
 
@@ -129,12 +146,16 @@ class Evaluator(object):
             "depth_l1_train_view": sum(depth_l1) / num_frames,
             "num_renders": num_frames
         }
+        if raw:
+            metrics["psnr_raw"] = sum(psnr_raw) / num_frames
         save_dict_to_json(metrics, "rendering_metrics.json",
                           directory=self.checkpoint_path)
 
         x = list(range(len(psnr)))
         fig, axs = plt.subplots(1, 3, figsize=(12, 4))
-        axs[0].plot(x, psnr, label="PSNR")
+        axs[0].plot(x, psnr, label="PSNR (sRGB)")
+        if raw:
+            axs[0].plot(x, psnr_raw, label="PSNR (raw)")
         axs[0].legend()
         axs[0].set_title("PSNR")
         axs[1].plot(x, ssim, label="SSIM")
@@ -146,7 +167,14 @@ class Evaluator(object):
         plt.tight_layout()
         plt.savefig(str(self.checkpoint_path /
                     "rendering_metrics.png"), dpi=300)
-        print(metrics)
+        if raw:
+            print(f"depth_l1: {metrics['depth_l1_train_view']:.4f}, "
+                  f"psnr_raw: {metrics['psnr_raw']:.2f}, "
+                  f"psnr (sRGB): {metrics['psnr']:.2f}, "
+                  f"ssim: {metrics['ssim']:.4f}, "
+                  f"lpips: {metrics['lpips']:.4f}")
+        else:
+            print(metrics)
 
     def run_reconstruction_eval(self):
         """ Reconstructs the mesh, evaluates it, render novel view depth maps from it, and evaluates them as well """
@@ -165,10 +193,12 @@ class Evaluator(object):
             sdf_trunc=0.04 * scale,
             color_type=o3d.pipelines.integration.TSDFVolumeColorType.RGB8)
 
+        raw = self.config["data"].get("raw", False)
+        use_logexp = self.config["data"].get("use_logexp", False)
         submaps_paths = sorted(list((self.checkpoint_path / "submaps").glob('*.ckpt')))
         for submap_path in tqdm(submaps_paths):
             submap = torch.load(submap_path, map_location=self.device)
-            gaussian_model = GaussianModel()
+            gaussian_model = GaussianModel(use_logexp=use_logexp, raw=raw)
             gaussian_model.training_setup(opt_settings)
             gaussian_model.restore_from_params(
                 submap["gaussian_params"], opt_settings)
@@ -177,7 +207,8 @@ class Evaluator(object):
                 estimate_c2w = self.estimated_c2w[keyframe_id]
                 estimate_w2c = np.linalg.inv(estimate_c2w)
                 render_dict = render_gaussian_model(
-                    gaussian_model, get_render_settings(self.width, self.height, self.dataset.intrinsics, estimate_w2c))
+                    gaussian_model, get_render_settings(self.width, self.height, self.dataset.intrinsics, estimate_w2c,
+                                                        alpha_threshold=1.0/65535.0 if raw else 1.0/255.0))
                 rendered_color, rendered_depth = render_dict["color"].detach(
                 ), render_dict["depth"][0].detach()
                 rendered_color = torch.clamp(rendered_color, min=0.0, max=1.0)

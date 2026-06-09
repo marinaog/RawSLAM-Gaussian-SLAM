@@ -42,6 +42,9 @@ class GaussianSLAM(object):
         self.estimated_c2ws = torch.empty(len(self.dataset), 4, 4)
         self.estimated_c2ws[0] = torch.from_numpy(self.dataset[0][3])
 
+        self.raw = config["data"].get("raw", False)
+        self.use_logexp = config["data"].get("use_logexp", False)
+
         save_dict_to_yaml(config, "config.yaml", directory=self.output_path)
 
         self.submap_using_motion_heuristic = config["mapping"]["submap_using_motion_heuristic"]
@@ -113,7 +116,7 @@ class GaussianSLAM(object):
         }
         save_dict_to_ckpt(
             submap_ckpt, f"{submap_ckpt_name}.ckpt", directory=self.output_path / "submaps")
-        gaussian_model = GaussianModel(0)
+        gaussian_model = GaussianModel(0, use_logexp=self.use_logexp, raw=self.raw)
         gaussian_model.training_setup(self.opt)
         self.mapper.keyframes = []
         self.keyframes_info = {}
@@ -126,7 +129,7 @@ class GaussianSLAM(object):
     def run(self) -> None:
         """ Starts the main program flow for Gaussian-SLAM, including tracking and mapping. """
         setup_seed(self.config["seed"])
-        gaussian_model = GaussianModel(0)
+        gaussian_model = GaussianModel(0, use_logexp=self.use_logexp, raw=self.raw)
         gaussian_model.training_setup(self.opt)
         self.submap_id = 0
 

@@ -18,7 +18,7 @@ from src.utils.mapper_utils import (calc_psnr, compute_camera_frustum_corners,
                                     create_point_cloud, geometric_edge_mask,
                                     sample_pixels_based_on_gradient)
 from src.utils.utils import (get_render_settings, np2ptcloud, np2torch,
-                             render_gaussian_model, torch2np)
+                             raw2normal, render_gaussian_model, torch2np)
 from src.utils.vis_utils import *  # noqa - needed for debugging
 
 
@@ -59,7 +59,10 @@ class Mapper(object):
         """
         seeding_mask = None
         if new_submap:
-            color_for_mask = (torch2np(keyframe["color"].permute(1, 2, 0)) * 255).astype(np.uint8)
+            color_np = torch2np(keyframe["color"].permute(1, 2, 0))
+            if self.dataset.raw:
+                color_np = raw2normal(color_np)
+            color_for_mask = (color_np * 255).astype(np.uint8)
             seeding_mask = geometric_edge_mask(color_for_mask, RGB=True)
         else:
             render_dict = render_gaussian_model(gaussian_model, keyframe["render_settings"])
@@ -139,8 +142,11 @@ class Mapper(object):
             gt_depth = keyframe["depth"]
 
             mask = (gt_depth > 0) & (~torch.isnan(depth)).squeeze(0)
-            color_loss = (1.0 - self.opt.lambda_dssim) * l1_loss(
-                image[:, mask], gt_image[:, mask]) + self.opt.lambda_dssim * (1.0 - ssim(image, gt_image))
+            if self.dataset.raw:
+                color_loss = l1_loss(image[:, mask], gt_image[:, mask])
+            else:
+                color_loss = (1.0 - self.opt.lambda_dssim) * l1_loss(
+                    image[:, mask], gt_image[:, mask]) + self.opt.lambda_dssim * (1.0 - ssim(image, gt_image))
 
             depth_loss = l1_loss(depth[:, mask], gt_depth[mask])
             reg_loss = isotropic_loss(gaussian_model.get_scaling())
@@ -191,7 +197,8 @@ class Mapper(object):
                                              radius=self.new_points_radius, device="cuda")
         new_pts_ids = torch2np(new_pts_ids)
         if new_pts_ids.shape[0] > 0:
-            cloud_to_add = np2ptcloud(pts[new_pts_ids, :3], pts[new_pts_ids, 3:] / 255.0)
+            color_scale = 1.0 if self.dataset.raw else 1.0 / 255.0
+            cloud_to_add = np2ptcloud(pts[new_pts_ids, :3], pts[new_pts_ids, 3:] * color_scale)
             if filter_cloud:
                 cloud_to_add, _ = cloud_to_add.remove_statistical_outlier(nb_neighbors=40, std_ratio=2.0)
             gaussian_model.add_points(cloud_to_add)
@@ -220,7 +227,8 @@ class Mapper(object):
             "color": color_transform(gt_color).cuda(),
             "depth": np2torch(gt_depth, device="cuda"),
             "render_settings": get_render_settings(
-                self.dataset.width, self.dataset.height, self.dataset.intrinsics, estimate_w2c)}
+                self.dataset.width, self.dataset.height, self.dataset.intrinsics, estimate_w2c,
+                alpha_threshold=1.0/65535.0 if self.dataset.raw else 1.0/255.0)}
 
         seeding_mask = self.compute_seeding_mask(gaussian_model, keyframe, is_new_submap)
         pts = self.seed_new_gaussians(

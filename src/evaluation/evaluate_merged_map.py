@@ -34,8 +34,11 @@ class RenderFrames(Dataset):
 
     def __getitem__(self, idx):
         idx = idx * self.stride
-        color = (torch.from_numpy(
-            self.dataset[idx][1]) / 255.0).float().to(self.device)
+        raw_color = self.dataset[idx][1]
+        if getattr(self.dataset, 'raw', False):
+            color = torch.from_numpy(raw_color).float().to(self.device)
+        else:
+            color = (torch.from_numpy(raw_color) / 255.0).float().to(self.device)
         depth = torch.from_numpy(self.dataset[idx][2]).float().to(self.device)
         estimate_c2w = self.render_poses[idx]
         estimate_w2c = np.linalg.inv(estimate_c2w)
@@ -44,7 +47,8 @@ class RenderFrames(Dataset):
             "color": color,
             "depth": depth,
             "render_settings": get_render_settings(
-                self.width, self.height, self.dataset.intrinsics, estimate_w2c)
+                self.width, self.height, self.dataset.intrinsics, estimate_w2c,
+                alpha_threshold=1.0/65535.0 if getattr(self.dataset, 'raw', False) else 1.0/255.0)
         }
         return frame
 

@@ -135,8 +135,10 @@ class Tracker(object):
         init_rel = init_c2w @ np.linalg.inv(last_c2w)
         init_rel_w2c = np.linalg.inv(init_rel)
         reference_w2c = last_w2c
+        alpha_threshold = 1.0/65535.0 if getattr(self.dataset, 'raw', False) else 1.0/255.0
         render_settings = get_render_settings(
-            self.dataset.width, self.dataset.height, self.dataset.intrinsics, reference_w2c)
+            self.dataset.width, self.dataset.height, self.dataset.intrinsics, reference_w2c,
+            alpha_threshold=alpha_threshold)
         opt_cam_rot, opt_cam_trans = compute_camera_opt_params(init_rel_w2c)
         gaussian_model.training_setup_camera(opt_cam_rot, opt_cam_trans, self.config)
 
@@ -168,7 +170,8 @@ class Tracker(object):
                 opt_cam_rot, opt_cam_trans = compute_camera_opt_params(init_rel_w2c)
                 gaussian_model.training_setup_camera(opt_cam_rot, opt_cam_trans, self.config)
                 render_settings = get_render_settings(
-                    self.dataset.width, self.dataset.height, self.dataset.intrinsics, last_w2c)
+                    self.dataset.width, self.dataset.height, self.dataset.intrinsics, last_w2c,
+                    alpha_threshold=alpha_threshold)
                 print(f"re-init with odometer for frame {frame_id}")
 
         for iter in range(num_iters):

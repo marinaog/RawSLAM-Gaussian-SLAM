@@ -71,7 +71,7 @@ def dict2device(dict: dict, device: str = "cpu") -> dict:
     return dict
 
 
-def get_render_settings(w, h, intrinsics, w2c, near=0.01, far=100, sh_degree=0):
+def get_render_settings(w, h, intrinsics, w2c, near=0.01, far=100, sh_degree=0, alpha_threshold=1.0/255.0):
     """
     Constructs and returns a GaussianRasterizationSettings object for rendering,
     configured with given camera parameters.
@@ -111,7 +111,8 @@ def get_render_settings(w, h, intrinsics, w2c, near=0.01, far=100, sh_degree=0):
         sh_degree=sh_degree,
         campos=cam_center,
         prefiltered=False,
-        debug=False)
+        debug=False,
+        alpha_threshold=alpha_threshold)
 
 
 def render_gaussian_model(gaussian_model, render_settings,
@@ -165,6 +166,8 @@ def render_gaussian_model(gaussian_model, render_settings,
     shs, colors_precomp = None, None
     if override_colors is not None:
         colors_precomp = override_colors
+    elif getattr(gaussian_model, 'use_logexp', False):
+        colors_precomp = torch.exp(gaussian_model._features_dc[:, 0, :])
     else:
         shs = gaussian_model.get_features()
 
@@ -181,6 +184,37 @@ def render_gaussian_model(gaussian_model, render_settings,
     color, depth, alpha, radii = renderer(**render_args)
 
     return {"color": color, "depth": depth, "radii": radii, "means2D": means2D, "alpha": alpha}
+
+
+def raw2normal(img):
+    """Convert a linear HDR image (float32, [0,1]) to tonemapped sRGB (float32, [0,1]).
+    Matches the raw2normal function used in MyMonoGS for consistent metric computation.
+    Applies auto-exposure (99th-percentile to 0.98) then the IEC 61966-2-1 sRGB curve.
+    """
+    bright_factor = 0.98 / (np.percentile(img, 99) + 1e-6)
+    img = np.clip(img * bright_factor, 0.0, 1.0)
+    gamma = 2.4
+    slope = 12.92
+    threshold = 0.04045 / slope
+    out = np.zeros_like(img)
+    low = img <= threshold
+    out[low] = img[low] * slope
+    out[~low] = 1.055 * (img[~low] ** (1.0 / gamma)) - 0.055
+    return out
+
+
+def raw2normal_torch(img):
+    """Torch version of raw2normal for use during evaluation."""
+    bright_factor = 0.98 / (torch.quantile(img, 0.99) + 1e-6)
+    img = torch.clamp(img * bright_factor, 0.0, 1.0)
+    gamma = 2.4
+    slope = 12.92
+    threshold = 0.04045 / slope
+    out = torch.zeros_like(img)
+    low = img <= threshold
+    out[low] = img[low] * slope
+    out[~low] = 1.055 * torch.pow(img[~low], 1.0 / gamma) - 0.055
+    return out
 
 
 def batch_search_faiss(indexer, query_points, k):

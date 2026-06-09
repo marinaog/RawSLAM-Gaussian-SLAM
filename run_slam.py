@@ -104,6 +104,7 @@ if __name__ == "__main__":
         version -= 1
     else:
         version = ""
+        
     if config["use_wandb"]:
         wandb.init(
             project=config["project_name"],

@@ -23,7 +23,7 @@ from src.utils.gaussian_model_utils import (RGB2SH, build_scaling_rotation,
 
 
 class GaussianModel:
-    def __init__(self, sh_degree: int = 3, isotropic=False):
+    def __init__(self, sh_degree: int = 3, isotropic=False, use_logexp=False, raw=False):
         self.gaussian_param_names = [
             "active_sh_degree",
             "xyz",
@@ -54,6 +54,8 @@ class GaussianModel:
         self.spatial_lr_scale = 1
         self.setup_functions()
         self.isotropic = isotropic
+        self.use_logexp = use_logexp
+        self.raw = raw
 
     def restore_from_params(self, params_dict, training_args):
         self.training_setup(training_args)
@@ -126,8 +128,11 @@ class GaussianModel:
 
     def add_points(self, pcd: o3d.geometry.PointCloud, global_scale_init=True):
         fused_point_cloud = torch.tensor(np.asarray(pcd.points)).float().cuda()
-        fused_color = RGB2SH(torch.tensor(
-            np.asarray(pcd.colors)).float().cuda())
+        colors = torch.tensor(np.asarray(pcd.colors)).float().cuda()
+        if self.use_logexp:
+            fused_color = torch.log(colors.clamp(min=1e-6))
+        else:
+            fused_color = RGB2SH(colors)
         features = (torch.zeros((fused_color.shape[0], 3, (self.max_sh_degree + 1) ** 2)).float().cuda())
         features[:, :3, 0] = fused_color
         features[:, 3:, 1:] = 0.0
@@ -169,11 +174,15 @@ class GaussianModel:
         params = [
             {"params": [self._xyz], "lr": training_args.position_lr_init, "name": "xyz"},
             {"params": [self._features_dc], "lr": training_args.feature_lr, "name": "f_dc"},
-            {"params": [self._features_rest], "lr": training_args.feature_lr / 20.0, "name": "f_rest"},
             {"params": [self._opacity], "lr": training_args.opacity_lr, "name": "opacity"},
             {"params": [self._scaling], "lr": training_args.scaling_lr, "name": "scaling"},
             {"params": [self._rotation], "lr": training_args.rotation_lr, "name": "rotation"},
         ]
+
+        if self.use_logexp and self.raw:
+            params.append({"params": [self._features_rest], "lr": 0.0, "name": "f_rest"})
+        else:
+            params.append({"params": [self._features_rest], "lr": training_args.feature_lr / 20.0, "name": "f_rest"})
 
         self.optimizer = torch.optim.Adam(params, lr=0.0, eps=1e-15)
         self.xyz_scheduler_args = get_expon_lr_func(

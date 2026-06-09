@@ -38,6 +38,7 @@ class BaseDataset(torch.utils.data.Dataset):
             [[self.fx, 0, self.cx], [0, self.fy, self.cy], [0, 0, 1]])
 
         self.raw = dataset_config.get('raw', False)
+        self.use_logexp = dataset_config.get('use_logexp', False)
 
         self.color_paths = []
         self.depth_paths = []
@@ -318,6 +319,8 @@ class RawSLAM(BaseDataset):
                 f"'raw_linear_sRGB/' subfolder, not 'sRGB/'.")
         color_data = cv2.cvtColor(color_data, cv2.COLOR_BGR2RGB)
         color_data = cv2.resize(color_data, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
+        if self.raw:
+            color_data = color_data.astype(np.float32) / 65535.0
 
         depth_data = cv2.imread(str(self.depth_paths[index]), cv2.IMREAD_UNCHANGED)
         depth_data = cv2.resize(depth_data.astype(float), (self.width, self.height), interpolation=cv2.INTER_NEAREST)
