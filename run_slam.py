@@ -72,6 +72,8 @@ def update_config_with_args(config, args):
         config["mapping"]["alpha_thre"] = args.alpha_seeding_thre
     if args.seed:
         config["seed"] = args.seed
+    if args.gt_camera:
+        config["tracking"]["gt_camera"] = True
     if args.help_camera_initialization:
         config["tracking"]["help_camera_initialization"] = True
     if args.soft_alpha:
@@ -98,7 +100,7 @@ if __name__ == "__main__":
     while os.path.exists(config["data"]["output_path"]):
         config["data"]["output_path"] = f"{base_output_path}_{version}"
         version += 1
-    if version > 0:
+    if version > 2:
         version -= 1
     else:
         version = ""
