@@ -14,6 +14,9 @@ class Logger(object):
         self.output_path = Path(output_path)
         (self.output_path / "mapping_vis").mkdir(exist_ok=True, parents=True)
         self.use_wandb = use_wandb
+        if use_wandb:
+            wandb.define_metric("Tracking/frame_id")
+            wandb.define_metric("Tracking/cam_position_err_by_frame", step_metric="Tracking/frame_id")
 
     def log_tracking_iteration(self, frame_id, cur_pose, gt_quat, gt_trans, total_loss,
                                color_loss, depth_loss, iter, num_iters,
@@ -48,6 +51,10 @@ class Logger(object):
                     "Tracking/depth_loss": depth_loss.item(),
                     "Tracking/num_iters": num_iters,
                 })
+            wandb.log({
+                "Tracking/frame_id": frame_id,
+                "Tracking/cam_position_err_by_frame": trans_err,
+            })
         if iter == num_iters - 1:
             msg = f"frame_id: {frame_id}, cam_quad_err: {quad_err:.5f}, cam_trans_err: {trans_err:.5f} "
         else:

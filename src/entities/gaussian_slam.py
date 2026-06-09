@@ -3,6 +3,7 @@
 """
 import os
 import pprint
+import time
 from argparse import ArgumentParser
 from datetime import datetime
 from pathlib import Path
@@ -133,10 +134,17 @@ class GaussianSLAM(object):
 
             if frame_id in [0, 1]:
                 estimated_c2w = self.dataset[frame_id][-1]
+                tracking_time = 0.0
             else:
+                t0 = time.perf_counter()
                 estimated_c2w = self.tracker.track(
                     frame_id, gaussian_model,
                     torch2np(self.estimated_c2ws[torch.tensor([0, frame_id - 2, frame_id - 1])]))
+                tracking_time = time.perf_counter() - t0
+                print(f"Tracking frame {frame_id} | time: {tracking_time:.3f}s")
+                if self.logger.use_wandb:
+                    import wandb
+                    wandb.log({"Timing/tracking_time": tracking_time, "Timing/frame_id": frame_id})
             self.estimated_c2ws[frame_id] = np2torch(estimated_c2w)
 
             # Reinitialize gaussian model for new segment
@@ -149,7 +157,13 @@ class GaussianSLAM(object):
                 gaussian_model.training_setup(self.opt)
                 estimate_c2w = torch2np(self.estimated_c2ws[frame_id])
                 new_submap = not bool(self.keyframes_info)
+                t0 = time.perf_counter()
                 opt_dict = self.mapper.map(frame_id, estimate_c2w, gaussian_model, new_submap)
+                mapping_time = time.perf_counter() - t0
+                print(f"Mapping frame {frame_id} | time: {mapping_time:.3f}s")
+                if self.logger.use_wandb:
+                    import wandb
+                    wandb.log({"Timing/mapping_time": mapping_time, "Timing/frame_id": frame_id})
 
                 # Keyframes info update
                 self.keyframes_info[frame_id] = {
