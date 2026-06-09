@@ -2,29 +2,29 @@ project_name: "Gaussian_SLAM_rawslam"
 dataset_name: "rawslam"
 checkpoint_path: null
 use_wandb: True
-frame_limit: 50 #-1 # for debugging, set to -1 to disable
+frame_limit: -1 # for debugging, set to -1 to disable
 seed: 0
 mapping:
   new_submap_every: 50
-  map_every: 1
+  map_every: 5
   iterations: 100
   new_submap_iterations: 100
   new_submap_points_num: 100000
   new_submap_gradient_points_num: 50000
   new_frame_sample_size: 30000
-  new_points_radius: 0.0001
+  new_points_radius: 0.001 #bc we are 1-2 m from objects
   current_view_opt_iterations: 0.4 # What portion of iterations to spend on the current view
   alpha_thre: 0.6
   pruning_thre: 0.5
   submap_using_motion_heuristic: True
-  vis_every: 25 #400
+  vis_every: 400
 tracking:
   gt_camera: False
   w_color_loss: 0.6
-  iterations: 200
+  iterations: 60
   cam_rot_lr: 0.002
   cam_trans_lr: 0.01
-  odometry_type: "const_speed"  # gt, const_speed, odometer
+  odometry_type: "odometer"  # gt, const_speed, odometer
   help_camera_initialization: False # temp option to help const_init
   init_err_ratio: 5
   odometer_method: "hybrid" # hybrid or point_to_plane
@@ -34,10 +34,10 @@ tracking:
   soft_alpha: True
   mask_invalid_depth: True
 cam:
-  H: 480
-  W: 640
-  fx: 1380.4
-  fy: 1379.3
-  cx: 961.6
-  cy: 568.1
+  H: 360 # 1080
+  W: 640 # 1920
+  fx: 460.1   # 1380.4 / 3
+  fy: 459.8   # 1379.3 / 3
+  cx: 320.5   # 961.6  / 3
+  cy: 189.4   # 568.1  / 3
   depth_scale: 1000.0

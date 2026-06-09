@@ -3,4 +3,4 @@ data:
   scene_name: bottles
   input_path: data/rawslam/bottles
   output_path: output/RawSLAM/bottles/bottles_srgb
-  frame_limit: 50 #-1 # for debugging, set to -1 to disable
+  frame_limit: -1 # for debugging, set to -1 to disable
