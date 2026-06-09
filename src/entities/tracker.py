@@ -42,7 +42,7 @@ class Tracker(object):
         self.opt = OptimizationParams(ArgumentParser(description="Training script parameters"))
         self.frame_depth_loss = []
         self.frame_color_loss = []
-        self.odometry_type = self.config["odometry_type"]
+        self.odometry_type = "gt" if self.config.get("gt_camera") else self.config["odometry_type"]
         self.help_camera_initialization = self.config["help_camera_initialization"]
         self.init_err_ratio = self.config["init_err_ratio"]
         self.odometer = VisualOdometer(self.dataset.intrinsics, self.config["odometer_method"])
