@@ -150,6 +150,16 @@ class GaussianSLAM(object):
                     wandb.log({"Timing/tracking_time": tracking_time, "Timing/frame_id": frame_id})
             self.estimated_c2ws[frame_id] = np2torch(estimated_c2w)
 
+            if self.logger.use_wandb and frame_id > 0:
+                import wandb
+                estimated_t = torch2np(self.estimated_c2ws[:frame_id + 1])[:, :3, 3]
+                gt_t = np.array([self.dataset.poses[i][:3, 3] for i in range(frame_id + 1)])
+                valid = np.all(np.isfinite(gt_t), axis=1)
+                if valid.sum() > 0:
+                    trans_errors = np.linalg.norm(estimated_t[valid] - gt_t[valid], axis=1)
+                    ate_rmse = float(np.sqrt(np.mean(trans_errors ** 2)))
+                    wandb.log({"Tracking/frame_id": frame_id, "Tracking/ate_rmse": ate_rmse})
+
             # Reinitialize gaussian model for new segment
             if self.should_start_new_submap(frame_id):
                 save_dict_to_ckpt(self.estimated_c2ws[:frame_id + 1], "estimated_c2w.ckpt", directory=self.output_path)

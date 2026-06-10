@@ -17,6 +17,8 @@ class Logger(object):
         if use_wandb:
             wandb.define_metric("Tracking/frame_id")
             wandb.define_metric("Tracking/cam_position_err_by_frame", step_metric="Tracking/frame_id")
+            wandb.define_metric("Tracking/ate_per_frame", step_metric="Tracking/frame_id")
+            wandb.define_metric("Tracking/ate_rmse", step_metric="Tracking/frame_id")
 
     def log_tracking_iteration(self, frame_id, cur_pose, gt_quat, gt_trans, total_loss,
                                color_loss, depth_loss, iter, num_iters,
@@ -40,12 +42,15 @@ class Logger(object):
 
         quad_err = torch.abs(cur_pose[:4] - gt_quat).mean().item()
         trans_err = torch.abs(cur_pose[4:] - gt_trans).mean().item()
+        ate_per_frame = torch.norm(cur_pose[4:] - gt_trans).item()
         if self.use_wandb and wandb_output:
             wandb.log(
                 {
                     "Tracking/idx": frame_id,
+                    "Tracking/iter": iter,
                     "Tracking/cam_quad_err": quad_err,
                     "Tracking/cam_position_err": trans_err,
+                    "Tracking/ate_per_frame_iter": ate_per_frame,
                     "Tracking/total_loss": total_loss.item(),
                     "Tracking/color_loss": color_loss.item(),
                     "Tracking/depth_loss": depth_loss.item(),
@@ -54,6 +59,7 @@ class Logger(object):
             wandb.log({
                 "Tracking/frame_id": frame_id,
                 "Tracking/cam_position_err_by_frame": trans_err,
+                "Tracking/ate_per_frame": ate_per_frame,
             })
         if iter == num_iters - 1:
             msg = f"frame_id: {frame_id}, cam_quad_err: {quad_err:.5f}, cam_trans_err: {trans_err:.5f} "
