@@ -104,7 +104,7 @@ if __name__ == "__main__":
         version -= 1
     else:
         version = ""
-        
+
     if config["use_wandb"]:
         wandb.init(
             project=config["project_name"],
@@ -113,7 +113,7 @@ if __name__ == "__main__":
             group=config["data"]["scene_name"]
             if not args.group_name
             else args.group_name,
-            name=f'{config["data"]["scene_name"]}_{version}',
+            name=f"{config['data']['output_path'].split('/')[-1]}",
         )
         wandb.run.log_code(".", include_fn=lambda path: path.endswith(".py"))
 
