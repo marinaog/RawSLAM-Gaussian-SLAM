@@ -1,7 +1,7 @@
 inherit_from: configs/RawSLAM/rawslam.yaml
 data:
   scene_name: bottles
-  input_path: data/rawslam/bottles
+  input_path: datasets/rawslam/bottles
   output_path: output/RawSLAM/bottles/bottles_raw_logexp
   raw: true
   use_logexp: true

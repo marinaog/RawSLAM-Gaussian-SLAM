@@ -29,7 +29,7 @@ tracking:
   init_err_ratio: 5
   odometer_method: "hybrid" # hybrid or point_to_plane
   filter_alpha: False
-  filter_outlier_depth: False
+  filter_outlier_depth: True
   alpha_thre: 0.98
   soft_alpha: True
   mask_invalid_depth: True

@@ -1,0 +1,13 @@
+inherit_from: configs/RawSLAM/rawslam.yaml
+data:
+  scene_name: candles
+  input_path: data/rawslam/candles
+  output_path: output/RawSLAM/candles/candles_raw_logexp
+  raw: true
+  use_logexp: true
+#mapping:
+  # Scene depth ranges 0.2-8m. At 2m, adjacent pixels are ~4.3mm apart, so 1mm radius
+  # accepted virtually all new points every frame causing model bloat. 2mm is a better
+  # middle ground for the 0.4-2m working range of this scene.
+  # new_points_radius: 0.002
+  # pruning_thre: 0.6
